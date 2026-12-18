@@ -36,7 +36,7 @@ input{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--l
 .row{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
 .warn{color:var(--ng)}
 </style></head><body>
-<div id="splash"><h1>KDF</h1><p>LVT INSPECTION SYSTEM</p><button class="p" id="enter">입장</button></div>
+<div id="splash"><h1>KDF</h1><p>LVT INSPECTION SYSTEM</p><input id="pw" type="password" inputmode="numeric" autocomplete="off" placeholder="비밀번호" style="max-width:220px;text-align:center"><div id="pwm" class="warn" style="min-height:24px"></div><button class="p" id="enter">입장</button></div>
 <div id="app" hidden><header><h1>KDF 품질관리<small>LVT Inspection</small></h1><nav id="nav"></nav></header><main id="v"></main></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
@@ -82,7 +82,12 @@ function calcCost(){const c=cc(),m=S.cost.mats;$('#cres').innerHTML=`<div class=
 function renderList(){const q=(window._q||'').toLowerCase(),rs=S.reports.filter(r=>(r.lot+r.date).toLowerCase().includes(q)).reverse();$('#lres').innerHTML=rs.map(r=>{const j=judge(r);return `<div class="card"><div class="row"><span><b>${esc(r.lot)}</b> <span class="k">${esc(r.date)} · ${esc(r.src)}</span></span><span>${badge(j.res)} <span class="k">불량 ${j.bad}/${j.total}</span> <button data-a="dr" data-id="${r.id}">삭제</button></span></div>${chips(j)}</div>`}).join('')||'<div class="card k">조건에 맞는 성적서가 없습니다.</div>'}
 function preview(){const items={};S.spec.forEach((s,i)=>{const v=($('#iv'+i)?.value||'').split(/[\s,;]+/).filter(Boolean).map(Number).filter(isFinite);if(v.length)items[s.name]=v});const p=$('#prev');if(!p)return;if(!Object.keys(items).length){p.textContent='';return}const j=judge({items});p.innerHTML=`판정 미리보기 ${badge(j.res)}`+chips(j);return items}
 function route(){let h=location.hash.slice(1);if(!TABS.some(t=>t[0]===h))h='dash';$('#nav').innerHTML=TABS.map(t=>`<a href="#${t[0]}" class="${t[0]===h?'on':''}">${t[1]}</a>`).join('');$('#v').innerHTML=views[h]();if(h==='list')renderList();if(h==='cost')calcCost()}
-$('#enter').onclick=()=>{$('#splash').hidden=true;$('#splash').style.display='none';$('#app').hidden=false;route()};
+const SALT='kdf-lvt|',HASH='e7013913cebce93d521f9d88d149c130e495af14b992117055f6527b97d3f8b8';
+async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(SALT+s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function openApp(){$('#splash').style.display='none';$('#app').hidden=false;route()}
+async function tryEnter(){try{if(await sha($('#pw').value)===HASH){try{sessionStorage.setItem('kdf-ok','1')}catch(e){}openApp();return}$('#pwm').textContent='비밀번호가 맞지 않습니다. 다시 입력해 주세요.'}catch(e){$('#pwm').textContent='이 주소에서는 비밀번호를 확인할 수 없습니다. https 주소로 접속해 주세요.'}}
+$('#enter').onclick=tryEnter;$('#pw').addEventListener('keydown',e=>{if(e.key==='Enter')tryEnter()});
+try{if(sessionStorage.getItem('kdf-ok')==='1')openApp()}catch(e){}
 addEventListener('hashchange',route);
 document.addEventListener('input',e=>{const t=e.target,d=t.dataset.f;if(!d)return;const[g,i,k]=d.split('.');
 if(g==='in'){preview();return}if(g==='q'){window._q=t.value;renderList();return}
