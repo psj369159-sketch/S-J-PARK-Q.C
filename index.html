@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>KDF LVT 품질관리</title>
+<meta name="claude:search" content="LVT 바닥재 공장의 품질관리 웹앱. 성적서를 입력하거나 엑셀을 끌어다 놓으면 직각도, 두께, 길이, 너비를 기준에 맞춰 합격/불합격으로 판정하고, 불량률 대시보드와 배합 비율별 원가 계산을 보여준다. 진한 네이비 톤의 업무용 화면.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+:root{--bg:#f3f5f8;--card:#fff;--tx:#0e1a2b;--mu:#5b6b80;--ln:#d9e0ea;--ac:#2a63d4;--ok:#16905a;--ng:#cf3b33;--nav:#0e1a2b;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a1320;--card:#111f33;--tx:#e6edf7;--mu:#8fa2ba;--ln:#21354f;--ac:#5b93ff;--ok:#3ec585;--ng:#ff6b62;--nav:#070e18}}
+:root[data-theme="dark"]{--bg:#0a1320;--card:#111f33;--tx:#e6edf7;--mu:#8fa2ba;--ln:#21354f;--ac:#5b93ff;--ok:#3ec585;--ng:#ff6b62;--nav:#070e18}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.55 "Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif}
+#splash{position:fixed;inset:0;background:#0e1a2b;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:24px;z-index:9}
+#splash h1{font-size:64px;letter-spacing:.14em;margin:0;font-weight:800}
+#splash p{margin:0 0 18px;color:#9db0c9;letter-spacing:.12em}
+button,.btn{font:inherit;cursor:pointer;border:1px solid var(--ln);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:6px}
+button.p{background:var(--ac);border-color:var(--ac);color:#fff}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+header{background:var(--nav);color:#fff;padding:14px 16px 0}
+header h1{margin:0;font-size:18px}header small{color:#9db0c9;font-weight:400;margin-left:8px}
+nav{display:flex;gap:2px;overflow-x:auto;margin-top:10px}
+nav a{color:#9db0c9;padding:10px 14px;text-decoration:none;white-space:nowrap;border-bottom:3px solid transparent}
+nav a.on{color:#fff;border-color:var(--ac)}
+main{max-width:980px;margin:0 auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:14px;margin-bottom:12px}
+.k{font-size:13px;color:var(--mu)}.v{font-size:28px;font-weight:700}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid var(--ln);text-align:left;font-size:14px}th{color:var(--mu);font-weight:500}
+input{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--ln);border-radius:6px;padding:8px;width:100%;min-width:70px}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:10px 0}
+.b{display:inline-block;padding:1px 10px;border-radius:10px;font-size:13px;font-weight:600;color:#fff}.b.ok{background:var(--ok)}.b.ng{background:var(--ng)}.b.na{background:var(--mu)}
+.chip{display:inline-block;padding:1px 8px;border-radius:4px;background:var(--bg);margin:2px;font-size:13px}.chip.bad{background:var(--ng);color:#fff}
+.drop{display:block;border:2px dashed var(--ln);border-radius:6px;padding:30px 16px;text-align:center;cursor:pointer}.drop.h{border-color:var(--ac);background:var(--bg)}
+.bar{height:10px;background:var(--bg);border-radius:5px;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:var(--ng)}.bar.a i{background:var(--ac)}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.warn{color:var(--ng)}
+</style></head><body>
+<div id="splash"><h1>KDF</h1><p>LVT INSPECTION SYSTEM</p><button class="p" id="enter">입장</button></div>
+<div id="app" hidden><header><h1>KDF 품질관리<small>LVT Inspection</small></h1><nav id="nav"></nav></header><main id="v"></main></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+const KEY='kdf-lvt-v1',TABS=[['dash','대시보드'],['in','성적서 입력'],['list','성적서 조회'],['spec','판정 기준'],['cost','원가 계산']];
+const AL={'직각도':['직각도','squareness'],'두께':['두께','thickness'],'길이':['길이','length'],'너비':['너비','폭','width']};
+const def=()=>({spec:[{name:'직각도',nom:0,tol:0.5,unit:'mm'},{name:'두께',nom:2.0,tol:0.2,unit:'mm'},{name:'길이',nom:1000,tol:1,unit:'mm'},{name:'너비',nom:150,tol:1,unit:'mm'}],reports:[],cost:{kg:1000,mats:[{n:'PVC 레진',r:45,p:1200},{n:'탄산칼슘',r:40,p:150},{n:'가소제',r:10,p:2200},{n:'안정제',r:3,p:3000},{n:'기타',r:2,p:2000}]}});
+let S=null;try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}S=S||def();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const n1=n=>Number.isFinite(n)?n.toLocaleString('ko-KR',{maximumFractionDigits:1}):'-',won=n=>Math.round(n).toLocaleString('ko-KR')+'원',pct=(a,b)=>b?(a/b*100).toFixed(1)+'%':'-';
+const today=()=>new Date().toLocaleDateString('sv');
+function judge(r){let d={},total=0,bad=0;for(const k in r.items){const sp=S.spec.find(s=>s.name===k),vals=r.items[k],b=[];if(sp){vals.forEach((v,i)=>{if(v<sp.nom-sp.tol-1e-9||v>sp.nom+sp.tol+1e-9)b.push(i)});total+=vals.length;bad+=b.length}d[k]={vals,bad:b,sp}}return{d,total,bad,res:total?(bad?'불합격':'합격'):'판정불가'}}
+const badge=r=>`<span class="b ${r==='합격'?'ok':r==='불합격'?'ng':'na'}">${r}</span>`;
+function stats(){let n=S.reports.length,ok=0,ng=0,ts=0,bs=0,per={};S.spec.forEach(s=>per[s.name]={t:0,b:0});S.reports.forEach(r=>{const j=judge(r);if(j.res==='합격')ok++;if(j.res==='불합격')ng++;ts+=j.total;bs+=j.bad;for(const k in j.d)if(per[k]){per[k].t+=j.d[k].vals.length;per[k].b+=j.d[k].bad.length}});return{n,ok,ng,ts,bs,per}}
+const cc=()=>{const m=S.cost.mats,rs=m.reduce((a,x)=>a+x.r,0),per=m.reduce((a,x)=>a+x.r/100*x.p,0);return{rs,per,tot:per*S.cost.kg}};
+const chips=j=>Object.keys(j.d).map(k=>`<div><span class="k">${esc(k)}</span> ${j.d[k].vals.map((v,i)=>`<span class="chip ${j.d[k].bad.includes(i)?'bad':''}">${v}</span>`).join('')}</div>`).join('');
+
+function match(c){if(typeof c!=='string')return null;const t=c.replace(/\s/g,'').toLowerCase();return S.spec.find(s=>(AL[s.name]||[s.name]).some(a=>t.includes(a.toLowerCase())))}
+const isN=v=>typeof v==='number'||(typeof v==='string'&&v.trim()!==''&&isFinite(+v));
+function parseWB(wb,fn){const items={};let lot='';const sh=wb.SheetNames.map(n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:null}));
+sh.forEach(rows=>rows.forEach(r=>r.forEach((c,ci)=>{const s=match(c);if(s&&!items[s.name]){const v=r.slice(ci+1).filter(isN).map(Number);if(v.length)items[s.name]=v}
+if(!lot&&typeof c==='string'&&/(lot|로트|품명|제품)/i.test(c)){const nx=r.slice(ci+1).find(x=>x!==null&&String(x).trim()!=='');if(nx!==undefined&&!match(nx))lot=String(nx)}})));
+if(!Object.keys(items).length)sh.forEach(rows=>rows.forEach((r,ri)=>r.forEach((c,ci)=>{const s=match(c);if(s&&!items[s.name]){const v=[];for(let k=ri+1;k<rows.length;k++){const x=rows[k][ci];if(isN(x))v.push(+x);else if(v.length)break}if(v.length)items[s.name]=v}})));
+return{items,lot:lot||fn.replace(/\.[^.]+$/,'')}}
+function handleFiles(files){const msg=$('#msg');msg.innerHTML='';[...files].forEach(f=>{const rd=new FileReader();rd.onload=()=>{let line;try{const p=parseWB(XLSX.read(rd.result,{type:'array'}),f.name);if(!Object.keys(p.items).length)line=`<div class="warn">${esc(f.name)}: 직각도·두께·길이·너비 항목과 측정값을 찾지 못했습니다. 항목 이름이 판정 기준 탭의 이름과 같은지 확인해 주세요.</div>`;else{const r={id:Date.now()+Math.random(),date:today(),lot:p.lot,src:'엑셀',items:p.items};S.reports.push(r);save();const j=judge(r);line=`<div>${esc(f.name)} ${badge(j.res)} 샘플 ${j.total}개 중 불량 ${j.bad}개</div>`}}catch(e){line=`<div class="warn">${esc(f.name)}: 파일을 읽지 못했습니다.</div>`}msg.insertAdjacentHTML('beforeend',line)};rd.readAsArrayBuffer(f)})}
+
+const views={
+dash(){const s=stats(),c=cc(),bars=S.spec.filter(x=>s.per[x.name].t).map(x=>{const p=s.per[x.name];return `<div class="row"><span>${esc(x.name)}</span><span class="k">${p.b} / ${p.t}개 · ${pct(p.b,p.t)}</span></div><div class="bar"><i style="width:${p.t?p.b/p.t*100:0}%"></i></div>`}).join('<br>');
+const rec=S.reports.slice(-5).reverse().map(r=>{const j=judge(r);return `<tr><td>${esc(r.date)}</td><td>${esc(r.lot)}</td><td>${badge(j.res)}</td></tr>`}).join('');
+return `<div class="grid"><div class="card"><div class="k">총 성적서</div><div class="v">${s.n}</div></div><div class="card"><div class="k">합격률</div><div class="v">${pct(s.ok,s.n)}</div></div><div class="card"><div class="k">불합격</div><div class="v">${s.ng}</div></div><div class="card"><div class="k">샘플 불량률</div><div class="v">${pct(s.bs,s.ts)}</div></div></div>
+<div class="card"><b>항목별 불량률</b><br><br>${bars||'<span class="k">아직 데이터가 없습니다. 성적서 입력 탭에서 엑셀을 끌어다 놓아 보세요.</span>'}</div>
+<div class="card"><b>최근 성적서</b><div class="wrap"><table><tr><th>날짜</th><th>LOT</th><th>판정</th></tr>${rec||'<tr><td colspan="3" class="k">없음</td></tr>'}</table></div></div>
+<div class="card"><b>원가 요약</b><div class="grid" style="margin:10px 0 0"><div><div class="k">kg당 원가</div><div class="v">${won(c.per)}</div></div><div><div class="k">배치 총 원가 (${n1(S.cost.kg)}kg)</div><div class="v">${won(c.tot)}</div></div><div><div class="k">불합격 비율 반영 손실(추정)</div><div class="v">${won(c.tot*(s.n?s.ng/s.n:0))}</div></div></div></div>`},
+in(){return `<div class="card"><label class="drop" id="dz"><input type="file" id="fi" multiple accept=".xlsx,.xls,.csv" hidden><b>성적서 엑셀을 여기로 끌어다 놓으세요</b><div class="k">클릭해서 선택할 수도 있고, 여러 파일을 한 번에 올릴 수 있습니다. 올리면 바로 판정해 저장합니다.</div></label><div id="msg" style="margin-top:10px"></div></div>
+<div class="card"><b>직접 입력</b><div class="f"><div><div class="k">날짜</div><input id="d" type="date" value="${today()}"></div><div><div class="k">제품 / LOT</div><input id="lot" placeholder="예: KM3106-0412"></div></div>
+<div class="f">${S.spec.map((s,i)=>`<div><div class="k">${esc(s.name)} (${s.nom-s.tol}~${s.nom+s.tol} ${esc(s.unit)})</div><input data-f="in.${i}" id="iv${i}" placeholder="측정값을 띄어쓰기로 구분  예: 0.2 0.3 0.1"></div>`).join('')}</div>
+<div id="prev" class="k"></div><br><button class="p" data-a="savein">저장</button></div>`},
+list(){return `<div class="card"><input data-f="q" placeholder="LOT 또는 날짜로 검색" value="${esc(window._q||'')}"></div><div id="lres"></div>`},
+spec(){return `<div class="card"><b>판정 기준</b><div class="k">기준값 ± 허용치 범위를 벗어난 측정값이 하나라도 있으면 불합격입니다. 아래 값은 예시이니 실제 규격으로 고쳐 주세요. 고치면 저장된 성적서도 새 기준으로 다시 판정됩니다.</div><div class="wrap"><table><tr><th>항목</th><th>기준값</th><th>허용치 ±</th><th>단위</th><th></th></tr>${S.spec.map((s,i)=>`<tr><td><input data-f="spec.${i}.name" value="${esc(s.name)}"></td><td><input type="number" step="any" data-f="spec.${i}.nom" value="${s.nom}"></td><td><input type="number" step="any" data-f="spec.${i}.tol" value="${s.tol}"></td><td><input data-f="spec.${i}.unit" value="${esc(s.unit)}"></td><td><button data-a="dspec" data-i="${i}">삭제</button></td></tr>`).join('')}</table></div><br><button data-a="aspec">항목 추가</button></div>`},
+cost(){return `<div class="card"><b>배합 비율과 원가</b><div class="f"><div><div class="k">배치 중량 (kg)</div><input type="number" data-f="kg" value="${S.cost.kg}"></div></div><div class="wrap"><table><tr><th>원료</th><th>비율 (%)</th><th>단가 (원/kg)</th><th></th></tr>${S.cost.mats.map((m,i)=>`<tr><td><input data-f="mat.${i}.n" value="${esc(m.n)}"></td><td><input type="number" step="any" data-f="mat.${i}.r" value="${m.r}"></td><td><input type="number" step="any" data-f="mat.${i}.p" value="${m.p}"></td><td><button data-a="dmat" data-i="${i}">삭제</button></td></tr>`).join('')}</table></div><br><button data-a="amat">원료 추가</button><div class="k" style="margin-top:8px">비율과 단가는 예시값입니다. 실제 배합으로 고쳐 주세요.</div></div><div class="card" id="cres"></div>`}};
+
+function calcCost(){const c=cc(),m=S.cost.mats;$('#cres').innerHTML=`<div class="grid"><div><div class="k">kg당 원가</div><div class="v">${won(c.per)}</div></div><div><div class="k">배치 총 원가</div><div class="v">${won(c.tot)}</div></div></div>${Math.abs(c.rs-100)>0.01?`<div class="warn">비율 합계가 ${n1(c.rs)}%입니다. 100%가 되도록 맞춰 주세요.</div>`:''}<br>`+m.map(x=>{const cost=x.r/100*x.p;return `<div class="row"><span>${esc(x.n)}</span><span class="k">kg당 ${won(cost)} · 비중 ${pct(cost,c.per)}</span></div><div class="bar a"><i style="width:${c.per?cost/c.per*100:0}%"></i></div>`}).join('<br>')}
+function renderList(){const q=(window._q||'').toLowerCase(),rs=S.reports.filter(r=>(r.lot+r.date).toLowerCase().includes(q)).reverse();$('#lres').innerHTML=rs.map(r=>{const j=judge(r);return `<div class="card"><div class="row"><span><b>${esc(r.lot)}</b> <span class="k">${esc(r.date)} · ${esc(r.src)}</span></span><span>${badge(j.res)} <span class="k">불량 ${j.bad}/${j.total}</span> <button data-a="dr" data-id="${r.id}">삭제</button></span></div>${chips(j)}</div>`}).join('')||'<div class="card k">조건에 맞는 성적서가 없습니다.</div>'}
+function preview(){const items={};S.spec.forEach((s,i)=>{const v=($('#iv'+i)?.value||'').split(/[\s,;]+/).filter(Boolean).map(Number).filter(isFinite);if(v.length)items[s.name]=v});const p=$('#prev');if(!p)return;if(!Object.keys(items).length){p.textContent='';return}const j=judge({items});p.innerHTML=`판정 미리보기 ${badge(j.res)}`+chips(j);return items}
+function route(){let h=location.hash.slice(1);if(!TABS.some(t=>t[0]===h))h='dash';$('#nav').innerHTML=TABS.map(t=>`<a href="#${t[0]}" class="${t[0]===h?'on':''}">${t[1]}</a>`).join('');$('#v').innerHTML=views[h]();if(h==='list')renderList();if(h==='cost')calcCost()}
+$('#enter').onclick=()=>{$('#splash').hidden=true;$('#splash').style.display='none';$('#app').hidden=false;route()};
+addEventListener('hashchange',route);
+document.addEventListener('input',e=>{const t=e.target,d=t.dataset.f;if(!d)return;const[g,i,k]=d.split('.');
+if(g==='in'){preview();return}if(g==='q'){window._q=t.value;renderList();return}
+if(g==='spec')S.spec[i][k]=(k==='name'||k==='unit')?t.value:+t.value;
+if(g==='mat')S.cost.mats[i][k]=k==='n'?t.value:+t.value;
+if(g==='kg')S.cost.kg=+t.value;save();if(g==='mat'||g==='kg')calcCost()});
+document.addEventListener('change',e=>{if(e.target.id==='fi')handleFiles(e.target.files)});
+['dragover','dragenter'].forEach(ev=>document.addEventListener(ev,e=>{if(e.target.closest&&e.target.closest('#dz')){e.preventDefault();$('#dz').classList.add('h')}}));
+document.addEventListener('dragleave',e=>{$('#dz')?.classList.remove('h')});
+document.addEventListener('drop',e=>{const z=e.target.closest&&e.target.closest('#dz');if(z){e.preventDefault();z.classList.remove('h');handleFiles(e.dataTransfer.files)}});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,i=+t.dataset.i;
+if(a==='aspec'){S.spec.push({name:'새 항목',nom:0,tol:1,unit:'mm'});save();route()}
+else if(a==='dspec'){S.spec.splice(i,1);save();route()}
+else if(a==='amat'){S.cost.mats.push({n:'새 원료',r:0,p:0});save();route()}
+else if(a==='dmat'){S.cost.mats.splice(i,1);save();route()}
+else if(a==='dr'){if(t.dataset.armed){S.reports=S.reports.filter(r=>String(r.id)!==t.dataset.id);save();renderList()}else{t.dataset.armed=1;t.textContent='정말 삭제'}}
+else if(a==='savein'){const items=preview();if(!items){$('#prev').innerHTML='<span class="warn">측정값을 한 항목 이상 입력해 주세요.</span>';return}S.reports.push({id:Date.now()+Math.random(),date:$('#d').value||today(),lot:$('#lot').value||'(LOT 미입력)',src:'수기',items});save();location.hash='#list'}});
+</script></body></html>
